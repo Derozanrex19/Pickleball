@@ -29,12 +29,41 @@ export interface PaddleSpec {
   };
 }
 
-export type GameMode = 'classic' | 'tournament';
+export type GameMode = 'classic' | 'tournament' | 'multiplayer';
 export type CourtMap = 'courtside' | 'vice_city' | 'block_party';
 
 export type Difficulty = 'club' | 'competitive' | 'pro';
 
 export type ShotType = 'drive' | 'dink' | 'lob' | 'slice' | 'smash' | 'serve';
+
+export interface MultiplayerAction {
+  kind: 'control' | 'shot' | 'aim';
+  moveX?: number;
+  moveZ?: number;
+  shotType?: ShotType;
+  charge?: number;
+  aimX?: number;
+  aimZ?: number;
+}
+
+export interface MultiplayerSnapshot {
+  player: { x: number; z: number; vx: number; vz: number };
+  opponent: { x: number; z: number; vx: number; vz: number };
+  ball: { x: number; y: number; z: number; vx: number; vy: number; vz: number; inPlay: boolean; lastHitter: ServerSide | null; bouncesPlayer: number; bouncesOpponent: number; shotType: ShotType; touchedNet: boolean };
+  playerScore: number;
+  opponentScore: number;
+  server: ServerSide;
+  phase: CourtPhase;
+  phaseTimer: number;
+  matchWinner: ServerSide | null;
+  lastCallout: string;
+  lastCalloutType: MatchHudState['lastCalloutType'];
+  lastShotSpeedMph: number;
+  lastShotType: string;
+  lastShotQuality: MatchHudState['lastShotQuality'];
+  opponentName: string;
+  screen: MatchHudState['screen'];
+}
 
 export type CourtPhase =
   | 'pre_serve'
@@ -127,6 +156,7 @@ export interface RefereeReviewState {
 export interface MatchHudState {
   screen: 'menu' | 'playing' | 'shop' | 'bracket' | 'result';
   mode: GameMode;
+  localSide: ServerSide;
   practiceMode: boolean;
   difficulty: Difficulty;
   opponent: OpponentProfile;

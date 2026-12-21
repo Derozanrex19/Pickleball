@@ -26,6 +26,8 @@ import type {
   Difficulty,
   GameMode,
   MatchHudState,
+  MultiplayerAction,
+  MultiplayerSnapshot,
   OpponentProfile,
   PaddleSpec,
   RefereeReviewState,
@@ -87,6 +89,14 @@ export class PickleballEngine {
   // Match / rule state
   private screen: MatchHudState['screen'] = 'menu';
   private mode: GameMode = 'classic';
+  private networkRole: 'offline' | 'host' | 'guest' = 'offline';
+  private networkSend: ((message: Record<string, unknown>) => void) | null = null;
+  private networkSnapshot: MultiplayerSnapshot | null = null;
+  private remoteMoveX = 0;
+  private remoteMoveZ = 0;
+  private remoteAimX = 0;
+  private remoteAimZ = HALF_L - 0.7;
+  private remoteShot: MultiplayerAction | null = null;
   private practiceMode = false;
   private playerShotCounts: Record<ShotType, number> = { drive: 0, dink: 0, lob: 0, slice: 0, smash: 0, serve: 0 };
   private difficulty: Difficulty = 'club';
@@ -496,6 +506,7 @@ export class PickleballEngine {
     }
     audio.unlock();
     this.keys.add(e.code);
+    if (this.networkRole === 'guest') this.sendGuestControls();
 
     if (e.code === 'Escape' && this.screen === 'playing') {
       this.togglePause();
@@ -520,6 +531,7 @@ export class PickleballEngine {
 
   private handleKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
+    if (this.networkRole === 'guest') this.sendGuestControls();
     if (this.screen !== 'playing' || this.paused) return;
     if (e.code === 'Space' && this.chargingShot) {
       this.releaseShot();
@@ -534,10 +546,18 @@ export class PickleballEngine {
 
     _raycaster.setFromCamera(_mouseNdc, this.camera);
     if (_raycaster.ray.intersectPlane(_groundPlane, _vecA)) {
-      if (_vecA.z < -0.3 && _vecA.z > -HALF_L - 1.5 && Math.abs(_vecA.x) < HALF_W + 1.5) {
+      const targetSide = this.networkRole === 'guest'
+        ? _vecA.z > 0.3 && _vecA.z < HALF_L + 1.5
+        : _vecA.z < -0.3 && _vecA.z > -HALF_L - 1.5;
+      if (targetSide && Math.abs(_vecA.x) < HALF_W + 1.5) {
         this.aimWorld.x = THREE.MathUtils.clamp(_vecA.x, -HALF_W + 0.15, HALF_W - 0.15);
-        this.aimWorld.z = THREE.MathUtils.clamp(_vecA.z, -HALF_L + 0.15, -0.5);
+        this.aimWorld.z = this.networkRole === 'guest'
+          ? THREE.MathUtils.clamp(_vecA.z, 0.4, HALF_L - 0.15)
+          : THREE.MathUtils.clamp(_vecA.z, -HALF_L + 0.15, -0.5);
         this.usingMouseAim = true;
+        if (this.networkRole === 'guest') {
+          this.networkSend?.({ type: 'action', action: { kind: 'aim', aimX: this.aimWorld.x, aimZ: this.aimWorld.z } });
+        }
       }
     }
   };
@@ -570,13 +590,42 @@ export class PickleballEngine {
 
   private releaseShot() {
     this.chargingShot = false;
-    this.attemptPlayerShot(this.pendingShotType, this.chargeRatio);
+    if (this.networkRole === 'guest') this.sendGuestShot(this.pendingShotType, this.chargeRatio);
+    else this.attemptPlayerShot(this.pendingShotType, this.chargeRatio);
     this.chargeRatio = 0;
   }
 
   private triggerInstantShot(type: ShotType) {
     this.chargingShot = false;
-    this.attemptPlayerShot(type, 0);
+    if (this.networkRole === 'guest') this.sendGuestShot(type, 0.35);
+    else this.attemptPlayerShot(type, 0);
+  }
+
+  private sendGuestControls() {
+    const pressed = (...codes: string[]) => codes.some((code) => this.keys.has(code));
+    const moveX = (pressed('KeyD', 'ArrowRight') ? 1 : 0) - (pressed('KeyA', 'ArrowLeft') ? 1 : 0);
+    const moveZ = (pressed('KeyW', 'ArrowUp') ? 1 : 0) - (pressed('KeyS', 'ArrowDown') ? 1 : 0);
+    this.networkSend?.({ type: 'action', action: { kind: 'control', moveX, moveZ } });
+  }
+
+  private sendGuestShot(shotType: ShotType, charge: number) {
+    let requestType = shotType;
+    if (this.phase === 'pre_serve') {
+      if (this.server !== 'ai') return;
+      requestType = 'serve';
+    } else if (!this.ball.inPlay || this.ball.lastHitter !== 'player') {
+      return;
+    }
+    this.networkSend?.({
+      type: 'action',
+      action: {
+        kind: 'shot',
+        shotType: requestType,
+        charge,
+        aimX: this.aimWorld.x,
+        aimZ: this.aimWorld.z,
+      },
+    });
   }
 
   // ---- Public API for React Shell ----
@@ -596,6 +645,65 @@ export class PickleballEngine {
 
   public setCash(cash: number) {
     this.cash = cash;
+    this.emitHud();
+  }
+
+  public configureMultiplayer(role: 'offline' | 'host' | 'guest', send: ((message: Record<string, unknown>) => void) | null = null) {
+    this.networkRole = role;
+    this.networkSend = send;
+    this.remoteShot = null;
+  }
+
+  public applyRemoteAction(action: MultiplayerAction) {
+    if (this.networkRole !== 'host') return;
+    if (action.kind === 'control') {
+      this.remoteMoveX = THREE.MathUtils.clamp(Number(action.moveX) || 0, -1, 1);
+      this.remoteMoveZ = THREE.MathUtils.clamp(Number(action.moveZ) || 0, -1, 1);
+    } else if (action.kind === 'aim') {
+      this.remoteAimX = THREE.MathUtils.clamp(Number(action.aimX) || 0, -HALF_W + 0.15, HALF_W - 0.15);
+      this.remoteAimZ = THREE.MathUtils.clamp(Number(action.aimZ) || HALF_L - 0.4, 0.4, HALF_L - 0.15);
+      this.aimWorld.set(this.remoteAimX, 0, this.remoteAimZ);
+    } else if (action.kind === 'shot' && action.shotType) {
+      this.remoteShot = {
+        ...action,
+        charge: THREE.MathUtils.clamp(Number(action.charge) || 0, 0, 1),
+        aimX: THREE.MathUtils.clamp(Number(action.aimX) || this.remoteAimX, -HALF_W + 0.15, HALF_W - 0.15),
+        aimZ: THREE.MathUtils.clamp(Number(action.aimZ) || this.remoteAimZ, 0.4, HALF_L - 0.15),
+      };
+      if (this.phase === 'pre_serve' && this.server === 'ai' && action.shotType === 'serve') {
+        this.performAiShot(this.remoteShot);
+        this.remoteShot = null;
+      }
+    }
+  }
+
+  public applyNetworkSnapshot(snapshot: MultiplayerSnapshot) {
+    if (this.networkRole !== 'guest') return;
+    this.networkSnapshot = snapshot;
+    this.playerPos.set(snapshot.player.x, 0, snapshot.player.z);
+    this.playerVel.set(snapshot.player.vx, 0, snapshot.player.vz);
+    this.aiPos.set(snapshot.opponent.x, 0, snapshot.opponent.z);
+    this.aiVel.set(snapshot.opponent.vx, 0, snapshot.opponent.vz);
+    this.ball.pos.set(snapshot.ball.x, snapshot.ball.y, snapshot.ball.z);
+    this.ball.vel.set(snapshot.ball.vx, snapshot.ball.vy, snapshot.ball.vz);
+    this.ball.inPlay = snapshot.ball.inPlay;
+    this.ball.lastHitter = snapshot.ball.lastHitter;
+    this.ball.bouncesOnPlayerSide = snapshot.ball.bouncesPlayer;
+    this.ball.bouncesOnAiSide = snapshot.ball.bouncesOpponent;
+    this.ball.shotType = snapshot.ball.shotType;
+    this.ball.touchedNetThisFlight = snapshot.ball.touchedNet;
+    this.playerScore = snapshot.playerScore;
+    this.aiScore = snapshot.opponentScore;
+    this.server = snapshot.server;
+    this.phase = snapshot.phase;
+    this.phaseTimer = snapshot.phaseTimer;
+    this.matchWinner = snapshot.matchWinner;
+    this.lastCallout = snapshot.lastCallout;
+    this.lastCalloutType = snapshot.lastCalloutType;
+    this.lastShotSpeedMph = snapshot.lastShotSpeedMph;
+    this.lastShotType = snapshot.lastShotType;
+    this.lastShotQuality = snapshot.lastShotQuality;
+    this.screen = snapshot.screen;
     this.emitHud();
   }
 
@@ -1032,20 +1140,20 @@ export class PickleballEngine {
   }
 
   /** Tactical AI brain for serve variety, third-shot drops/drives, dink battles, smashes, lobs, and passing shots */
-  private performAiShot() {
+  private performAiShot(remoteAction: MultiplayerAction | null = null) {
     if (this.phase === 'pre_serve' && this.server === 'ai') {
       const side = this.getServeCourtSide();
       // Rotate serve placement: deep wide corner, sharp T-serve, or deep body jam!
       const sign = side === 'right' ? 1 : -1;
       const pattern = this.aiServePattern % 3;
       this.aiServePattern++;
-      const targetX =
+      const targetX = remoteAction?.aimX ?? (
         pattern === 0
           ? sign * (HALF_W - 0.58) // wide angle pulling player off court
           : pattern === 1
           ? sign * 0.42            // sharp T-serve down the centerline
-          : sign * 1.65;           // deep body serve
-      const targetZ = pattern === 2 ? HALF_L - 0.55 : HALF_L - 0.72 + (Math.random() - 0.5) * 0.45;
+          : sign * 1.65);           // deep body serve
+      const targetZ = remoteAction?.aimZ ?? (pattern === 2 ? HALF_L - 0.55 : HALF_L - 0.72 + (Math.random() - 0.5) * 0.45);
       this.ball.pos.set(this.aiPos.x - 0.16, 0.84, this.aiPos.z + 0.28);
 
       const aiPaddle = getPaddleById(this.opponent.paddleId);
@@ -1056,7 +1164,7 @@ export class PickleballEngine {
         'serve',
         aiPaddle,
         false,
-        servePower,
+        remoteAction?.charge ?? servePower,
         0.97
       );
       this.ball.vel.copy(shot.vel);
@@ -1220,6 +1328,14 @@ export class PickleballEngine {
       tz = 1.9 + Math.random() * 0.9;
       tx = THREE.MathUtils.clamp(tx * 0.55, -1.6, 1.6);
       chargeBoost = 0.18;
+    }
+
+    if (remoteAction?.shotType) {
+      shotType = remoteAction.shotType === 'serve' ? 'drive' : remoteAction.shotType;
+      if (shotType === 'drive' && isPopUp) shotType = 'smash';
+      tx = THREE.MathUtils.clamp(remoteAction.aimX ?? this.remoteAimX, -HALF_W + 0.12, HALF_W - 0.12);
+      tz = THREE.MathUtils.clamp(remoteAction.aimZ ?? this.remoteAimZ, 0.28, HALF_L - 0.12);
+      chargeBoost = 0.22 + THREE.MathUtils.clamp(remoteAction.charge ?? 0.4, 0, 1) * 0.58;
     }
 
     // Realistic pressure-based timing quality (rare natural miss when stretched or pressured, keeps ~90% in!)
@@ -1454,7 +1570,8 @@ export class PickleballEngine {
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
     } else if (this.screen === 'playing' && !this.paused) {
-      this.updateGameplay(rawDt);
+      if (this.networkRole === 'guest') this.updateRemoteFrame(rawDt);
+      else this.updateGameplay(rawDt);
     } else {
       // Live sunlit showcase camera gently orbiting the empty/animated championship court!
       this.menuOrbitAngle += rawDt * 0.14;
@@ -1494,6 +1611,39 @@ export class PickleballEngine {
 
     this.renderer.render(this.scene, this.camera);
     this.scheduleNext();
+  }
+
+  private updateRemoteFrame(dt: number) {
+    this.playerRig.root.position.copy(this.playerPos);
+    this.aiRig.root.position.copy(this.aiPos);
+    this.playerGuideRing.position.set(this.playerPos.x, 0.026, this.playerPos.z);
+    this.opponentGuideRing.position.set(this.aiPos.x, 0.026, this.aiPos.z);
+    this.animateCharacter(this.playerRig, this.playerVel, this.playerSwingTimer, this.playerSwingType, dt, true);
+    this.animateCharacter(this.aiRig, this.aiVel, this.aiSwingTimer, this.aiSwingType, dt, false);
+    this.playerSwingTimer = Math.max(0, this.playerSwingTimer - dt);
+    this.aiSwingTimer = Math.max(0, this.aiSwingTimer - dt);
+    this.ballMesh.position.copy(this.ball.pos);
+    this.ballShadow.position.set(this.ball.pos.x, 0.015, this.ball.pos.z);
+    this.ballShadow.scale.setScalar(THREE.MathUtils.clamp(1 - this.ball.pos.y * 0.14, 0.35, 1));
+
+    const targetX = this.aiPos.x * 0.62;
+    const targetZ = this.aiPos.z - 4.95;
+    const targetY = THREE.MathUtils.lerp(3.25, 3.85, THREE.MathUtils.clamp((-this.aiPos.z - 2) / 5, 0, 1));
+    this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, targetX, 5.5, dt);
+    this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, targetY, 5, dt);
+    this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, targetZ, 5.5, dt);
+    _vecB.set(this.ball.pos.x * 0.25, 0.85, 1.8 + (-this.aiPos.z - 4.5) * 0.25);
+    this.camera.lookAt(_vecB);
+
+    this.aimReticle.position.set(this.aimWorld.x, 0.02, this.aimWorld.z);
+    this.aimReticle.visible = this.screen === 'playing';
+    if (this.ball.inPlay && this.ball.lastHitter === 'player' && this.ball.bouncesOnAiSide === 0) {
+      const landing = predictLandingPoint(this.ball);
+      if (landing && landing.z < 0) {
+        this.landingRing.visible = true;
+        this.landingRing.position.set(landing.x, 0.02, landing.z);
+      } else this.landingRing.visible = false;
+    } else this.landingRing.visible = false;
   }
 
   private updateGameplay(dt: number) {
@@ -1631,7 +1781,7 @@ export class PickleballEngine {
     // 4. Phase timer handling (AI serve delay, point reset, match end modal)
     if (this.phase === 'pre_serve') {
       this.syncHeldBall();
-      if (this.server === 'ai') {
+      if (this.server === 'ai' && this.networkRole !== 'host') {
         this.phaseTimer -= dt;
         if (this.phaseTimer <= 0) {
           this.performAiShot();
@@ -1863,7 +2013,42 @@ export class PickleballEngine {
     }
   }
 
+  private updateRemoteOpponent(dt: number) {
+    if (this.aiHitCooldown > 0) this.aiHitCooldown -= dt;
+    if (this.phase === 'pre_serve') {
+      this.aiVel.set(0, 0, 0);
+      return;
+    }
+    if (this.phase === 'point_over' || this.phase === 'match_over') {
+      this.aiVel.x = THREE.MathUtils.damp(this.aiVel.x, 0, 10, dt);
+      this.aiVel.z = THREE.MathUtils.damp(this.aiVel.z, 0, 10, dt);
+      return;
+    }
+
+    const speed = 5.1;
+    this.aiVel.x = THREE.MathUtils.damp(this.aiVel.x, this.remoteMoveX * speed, 12, dt);
+    this.aiVel.z = THREE.MathUtils.damp(this.aiVel.z, this.remoteMoveZ * speed, 12, dt);
+    this.aiPos.x = THREE.MathUtils.clamp(this.aiPos.x + this.aiVel.x * dt, -HALF_W - 1.35, HALF_W + 1.35);
+    const canEnterKitchen = this.ball.bouncesOnAiSide >= 1 && this.ball.lastHitter === 'player';
+    this.aiPos.z = THREE.MathUtils.clamp(this.aiPos.z + this.aiVel.z * dt, -HALF_L - 1.95, canEnterKitchen ? -0.52 : -NVZ_DIST - 0.16);
+
+    const request = this.remoteShot;
+    if (!request || this.aiHitCooldown > 0 || this.ball.lastHitter !== 'player' || !this.ball.inPlay) return;
+    const waitingForBounce = (this.phase === 'serve_flight' || this.phase === 'third_shot_bounce_wait') && this.ball.bouncesOnAiSide === 0;
+    const inKitchenNow = isInKitchen(this.aiPos.x, this.aiPos.z, false);
+    const volleySafe = this.ball.bouncesOnAiSide > 0 || !inKitchenNow;
+    const inReach = Math.abs(this.ball.pos.x - this.aiPos.x) < 1.15 && Math.abs(this.ball.pos.z - this.aiPos.z) < 1.3;
+    if (!waitingForBounce && volleySafe && inReach && this.ball.pos.y < 2.65) {
+      this.performAiShot(request);
+      this.remoteShot = null;
+    }
+  }
+
   private updateAi(dt: number) {
+    if (this.networkRole === 'host') {
+      this.updateRemoteOpponent(dt);
+      return;
+    }
     if (this.phase === 'pre_serve' || this.phase === 'point_over' || this.phase === 'match_over') {
       return;
     }
@@ -2078,15 +2263,18 @@ export class PickleballEngine {
   }
 
   private emitHud() {
+    const guest = this.networkRole === 'guest';
+    const localSide: ServerSide = guest ? 'ai' : 'player';
     this.listener({
       screen: this.screen,
       mode: this.mode,
+      localSide,
       practiceMode: this.practiceMode,
       difficulty: this.difficulty,
       opponent: this.opponent,
-      playerScore: this.playerScore,
-      aiScore: this.aiScore,
-      server: this.server,
+      playerScore: guest ? this.aiScore : this.playerScore,
+      aiScore: guest ? this.playerScore : this.aiScore,
+      server: guest ? (this.server === 'player' ? 'ai' : 'player') : this.server,
       serveCourt: this.getServeCourtSide(),
       phase: this.phase,
       targetScore: this.targetScore,
@@ -2102,8 +2290,8 @@ export class PickleballEngine {
       lastShotType: this.lastShotType,
       lastShotQuality: this.lastShotQuality,
       skillChallenge: this.getSkillChallengeState(),
-      isServingNow: this.phase === 'pre_serve' && this.server === 'player',
-      playerInKitchen: isInKitchen(this.playerPos.x, this.playerPos.z, true),
+      isServingNow: this.phase === 'pre_serve' && (guest ? this.server === 'ai' : this.server === 'player'),
+      playerInKitchen: guest ? isInKitchen(this.aiPos.x, this.aiPos.z, false) : isInKitchen(this.playerPos.x, this.playerPos.z, true),
       chargeRatio: this.chargeRatio,
       swingWindowActive:
         this.ball.inPlay &&
@@ -2111,13 +2299,43 @@ export class PickleballEngine {
         this.ball.pos.z > 0 &&
         Math.abs(this.ball.pos.x - this.playerPos.x) < 2.2 &&
         Math.abs(this.ball.pos.z - this.playerPos.z) < 2.6,
-      matchWinner: this.matchWinner,
-      matchReward: this.matchReward,
+      matchWinner: guest && this.matchWinner ? (this.matchWinner === 'player' ? 'ai' : 'player') : this.matchWinner,
+      matchReward: guest ? null : this.matchReward,
       matchStats: { ...this.matchStats },
       cash: this.cash,
       equippedPaddleId: this.playerPaddle.id,
       paused: this.paused,
     });
+    if (this.networkRole === 'host') {
+      this.networkSend?.({ type: 'snapshot', state: this.createNetworkSnapshot() });
+    }
+  }
+
+  private createNetworkSnapshot(): MultiplayerSnapshot {
+    return {
+      player: { x: this.playerPos.x, z: this.playerPos.z, vx: this.playerVel.x, vz: this.playerVel.z },
+      opponent: { x: this.aiPos.x, z: this.aiPos.z, vx: this.aiVel.x, vz: this.aiVel.z },
+      ball: {
+        x: this.ball.pos.x, y: this.ball.pos.y, z: this.ball.pos.z,
+        vx: this.ball.vel.x, vy: this.ball.vel.y, vz: this.ball.vel.z,
+        inPlay: this.ball.inPlay, lastHitter: this.ball.lastHitter,
+        bouncesPlayer: this.ball.bouncesOnPlayerSide, bouncesOpponent: this.ball.bouncesOnAiSide,
+        shotType: this.ball.shotType, touchedNet: this.ball.touchedNetThisFlight,
+      },
+      playerScore: this.playerScore,
+      opponentScore: this.aiScore,
+      server: this.server,
+      phase: this.phase,
+      phaseTimer: this.phaseTimer,
+      matchWinner: this.matchWinner,
+      lastCallout: this.lastCallout,
+      lastCalloutType: this.lastCalloutType,
+      lastShotSpeedMph: this.lastShotSpeedMph,
+      lastShotType: this.lastShotType,
+      lastShotQuality: this.lastShotQuality,
+      opponentName: this.opponent.name,
+      screen: this.screen,
+    };
   }
 
   private getSkillChallengeState(): MatchHudState['skillChallenge'] {

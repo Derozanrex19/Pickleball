@@ -7,6 +7,7 @@ import { audio } from './game/audio';
 import { commentator } from './game/commentator';
 import { PickleballEngine } from './game/engine';
 import { getPaddleById } from './game/paddles';
+import { getMultiplayerServerUrl, MultiplayerConnection, type MultiplayerMessage, type MultiplayerStatus } from './game/multiplayerClient';
 import {
   createTournamentBracket,
   completeTournamentMatch,
@@ -40,6 +41,16 @@ function getOpponentTakeaway(style: string): string {
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PickleballEngine | null>(null);
+  const multiplayerRef = useRef<MultiplayerConnection | null>(null);
+  const [multiplayerOpen, setMultiplayerOpen] = useState(false);
+  const [playerName, setPlayerName] = useState('Player');
+  const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [roomCode, setRoomCode] = useState('');
+  const [roomRole, setRoomRole] = useState<'host' | 'guest' | null>(null);
+  const roomRoleRef = useRef<'host' | 'guest' | null>(null);
+  const [roomPeer, setRoomPeer] = useState('');
+  const [networkStatus, setNetworkStatus] = useState<MultiplayerStatus>('disconnected');
+  const [networkError, setNetworkError] = useState('');
 
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
   const saveRef = useRef(save);
@@ -55,6 +66,7 @@ export default function App() {
     return {
       screen: 'menu',
       mode: 'classic',
+      localSide: 'player',
       practiceMode: false,
       difficulty: 'club',
       opponent: getClassicOpponent('club'),
@@ -105,6 +117,62 @@ export default function App() {
     });
   }, []);
 
+  const startOnlineMatch = useCallback((message: MultiplayerMessage) => {
+    if (message.type !== 'match-started') return;
+    const role = roomRoleRef.current ?? roomRole ?? 'host';
+    const hostName = String(message.hostName ?? 'Player 1');
+    const guestName = String(message.guestName ?? 'Player 2');
+    const opponentName = role === 'host' ? guestName : hostName;
+    const opponent: OpponentProfile = {
+      ...getClassicOpponent('club'), id: `friend-${opponentName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      name: opponentName, title: 'Friend', style: 'All-Court', rating: 'FRIEND',
+    };
+    const map = message.courtMap === 'vice_city' || message.courtMap === 'block_party' ? message.courtMap : 'courtside';
+    engineRef.current?.setCourtMap(map);
+    engineRef.current?.configureMultiplayer(role, (packet) => multiplayerRef.current?.send(packet as import('./game/multiplayerClient').MultiplayerMessage));
+    engineRef.current?.startMatch({ mode: 'multiplayer', difficulty: 'club', opponent, targetScore: 11 });
+    setMultiplayerOpen(false);
+  }, [roomRole]);
+
+  const connectMultiplayer = (intent: 'create' | 'join') => {
+    multiplayerRef.current?.close();
+    const connection = new MultiplayerConnection();
+    multiplayerRef.current = connection;
+    setNetworkError('');
+    setNetworkStatus('connecting');
+    connection.connect(getMultiplayerServerUrl(), (message) => {
+      if (message.type === 'error') setNetworkError(String(message.message ?? 'Could not connect to room.'));
+      if (message.type === 'room-created' || message.type === 'room-joined') {
+        setRoomCode(String(message.code ?? ''));
+        const role = message.type === 'room-created' ? 'host' : 'guest';
+        roomRoleRef.current = role;
+        setRoomRole(role);
+        setRoomPeer(message.type === 'room-created' ? '' : String(message.hostName ?? 'Host'));
+      }
+      if (message.type === 'player-joined') setRoomPeer(String(message.guestName ?? 'Friend'));
+      if (message.type === 'player-left' || message.type === 'player-disconnected') setRoomPeer('');
+      if (message.type === 'match-started') startOnlineMatch(message);
+      if (message.type === 'remote-action' && message.action && typeof message.action === 'object') {
+        engineRef.current?.applyRemoteAction(message.action as import('./game/types').MultiplayerAction);
+      }
+      if (message.type === 'snapshot' && message.state && typeof message.state === 'object') {
+        engineRef.current?.applyNetworkSnapshot(message.state as import('./game/types').MultiplayerSnapshot);
+      }
+    }, (status) => setNetworkStatus(status));
+    if (intent === 'create') connection.send({ type: 'create-room', name: playerName });
+    else connection.send({ type: 'join-room', code: roomCodeInput, name: playerName });
+  };
+
+  const leaveMultiplayerRoom = () => {
+    multiplayerRef.current?.send({ type: 'leave-room' });
+    multiplayerRef.current?.close();
+    multiplayerRef.current = null;
+    engineRef.current?.configureMultiplayer('offline');
+    setRoomCode(''); roomRoleRef.current = null; setRoomRole(null); setRoomPeer(''); setNetworkError(''); setNetworkStatus('disconnected');
+  };
+
+  useEffect(() => () => multiplayerRef.current?.close(), []);
+
   useEffect(() => {
     if (!mountRef.current) return;
     audio.setMuted(saveRef.current.muted);
@@ -133,6 +201,9 @@ export default function App() {
       }) => {
         const current = saveRef.current;
         const won = info.winner === 'player';
+        if (info.mode === 'multiplayer') {
+          return { total: 0, base: 0, rallyBonus: 0, streakBonus: 0, tournamentBonus: 0, challengeBonus: 0 };
+        }
         if (info.practiceMode) {
           return { total: 0, base: 0, rallyBonus: 0, streakBonus: 0, tournamentBonus: 0, challengeBonus: 0 };
         }
@@ -478,6 +549,12 @@ export default function App() {
                 Tournament
               </button>
               <button
+                onClick={() => setMultiplayerOpen(true)}
+                className="px-6 py-3.5 rounded-lg bg-[#0f2236]/92 hover:bg-[#17324e] text-white border border-[#d9f22b]/40 font-semibold text-sm transition-colors whitespace-nowrap"
+              >
+                Play a Friend
+              </button>
+              <button
                 onClick={handleOpenShop}
                 className="px-5 py-3.5 rounded-lg bg-[#0f2236]/92 hover:bg-[#17324e] text-white border border-white/20 font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
               >
@@ -504,7 +581,7 @@ export default function App() {
             {/* Broadcast Scoreboard */}
             <div className="bg-[#0b1622]/88 border border-white/15 rounded-lg overflow-hidden shadow-lg min-w-[218px]">
               <div className="px-3 py-1 bg-[#142537] text-[11px] font-semibold text-slate-300 flex items-center justify-between gap-4">
-                <span>{hud.practiceMode ? 'PRACTICE' : hud.mode === 'tournament' ? 'TOURNAMENT' : 'CLASSIC'}</span>
+                <span>{hud.practiceMode ? 'PRACTICE' : hud.mode === 'tournament' ? 'TOURNAMENT' : hud.mode === 'multiplayer' ? 'ONLINE 1V1' : 'CLASSIC'}</span>
                 <span className="tabular-nums text-white/70">TO {hud.targetScore}</span>
               </div>
               <div className="divide-y divide-white/10">
@@ -884,7 +961,7 @@ export default function App() {
                   hud.matchWinner === 'player' ? 'text-[#d9f22b]' : 'text-rose-300'
                 }`}
               >
-                {hud.practiceMode ? 'Practice' : hud.mode === 'tournament' ? 'Courtline League' : 'Classic Match'} · Final Score
+                {hud.practiceMode ? 'Practice' : hud.mode === 'tournament' ? 'Courtline League' : hud.mode === 'multiplayer' ? 'Online 1v1' : 'Classic Match'} · Final Score
               </div>
               <h2 className="font-display text-4xl font-extrabold text-white leading-none">
                 {hud.practiceMode ? hud.matchWinner === 'player' ? 'Nice work' : 'Session complete' : hud.matchWinner === 'player'
@@ -899,9 +976,9 @@ export default function App() {
               <div className="text-xs text-slate-300 mt-1">
                 You vs {hud.opponent.name}
               </div>
-              <div className="mt-4 rounded-lg border border-white/8 bg-white/5 px-3 py-2 text-left text-xs text-slate-300">
+              {hud.mode !== 'multiplayer' && <div className="mt-4 rounded-lg border border-white/8 bg-white/5 px-3 py-2 text-left text-xs text-slate-300">
                 <span className="mr-2 font-bold uppercase tracking-wider text-[#d9f22b]">Scouting note</span>{getOpponentTakeaway(hud.opponent.style)}
-              </div>
+              </div>}
               <div className={`mt-2 text-xs ${hud.skillChallenge.completed ? 'text-[#d9f22b]' : 'text-slate-400'}`}>
                 {hud.skillChallenge.completed ? `Side goal complete · ${hud.skillChallenge.title}` : `Side goal · ${hud.skillChallenge.title} (${hud.skillChallenge.progress}/${hud.skillChallenge.target})`}
               </div>
@@ -909,7 +986,7 @@ export default function App() {
             </div>
 
             {/* Cash Earnings Breakdown */}
-            {!hud.practiceMode && <div className="px-6 py-4 space-y-2 text-xs border-b border-white/10 bg-[#0b1622]">
+            {!hud.practiceMode && hud.mode !== 'multiplayer' && <div className="px-6 py-4 space-y-2 text-xs border-b border-white/10 bg-[#0b1622]">
               <div className="flex justify-between text-slate-300">
                 <span>Match Prize</span>
                 <span className="tabular-nums text-white font-semibold">+${hud.matchReward.base}</span>
@@ -981,6 +1058,11 @@ export default function App() {
                     View Final Bracket
                   </button>
                 )
+              ) : hud.mode === 'multiplayer' ? (
+                <div className="space-y-2">
+                  {roomRoleRef.current === 'host' ? <button onClick={() => multiplayerRef.current?.send({ type: 'start-match', courtMap: save.courtMap ?? 'courtside' })} className="w-full py-3 rounded-lg bg-[#d9f22b] hover:bg-[#e5fb55] text-[#0b1622] font-bold text-sm">Run it back</button> : <p className="rounded-lg bg-white/5 px-3 py-3 text-center text-xs text-slate-300">Ask the host to start the next match.</p>}
+                  <button onClick={leaveMultiplayerRoom} className="w-full py-2 rounded-lg bg-white/10 text-xs font-semibold text-white">Leave room</button>
+                </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5">
                   <button onClick={() => handlePlayClassic(hud.difficulty)} className="py-3 rounded-lg bg-[#d9f22b] hover:bg-[#e5fb55] text-[#0b1622] font-bold text-sm transition-colors">
@@ -999,7 +1081,7 @@ export default function App() {
                   Paddle Shop (${save.cash})
                 </button>
                 <button
-                  onClick={() => engineRef.current?.setScreen('menu')}
+                  onClick={() => { if (hud.mode === 'multiplayer') leaveMultiplayerRoom(); engineRef.current?.setScreen('menu'); }}
                   className="py-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-slate-200 font-semibold text-xs transition-colors"
                 >
                   Main Menu
@@ -1083,6 +1165,28 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+      {multiplayerOpen && hud.screen === 'menu' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071019]/80 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setMultiplayerOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="multiplayer-title" className="w-full max-w-md rounded-xl border border-white/15 bg-[#0f1d2c] shadow-2xl">
+            <header className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div><h2 id="multiplayer-title" className="font-display text-2xl font-bold text-white">Play a friend</h2><p className="mt-1 text-xs text-slate-400">Private online 1v1 · both players need the game open</p></div>
+              <button onClick={() => setMultiplayerOpen(false)} aria-label="Close" className="rounded-lg p-2 text-slate-300 hover:bg-white/10"><X className="h-5 w-5" /></button>
+            </header>
+            <div className="space-y-4 p-5">
+              <label className="block text-xs font-semibold text-slate-300">Your name<input value={playerName} maxLength={20} onChange={(e) => setPlayerName(e.target.value)} className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#091522] px-3 py-2.5 text-sm text-white outline-none focus:border-[#d9f22b]/60" /></label>
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => connectMultiplayer('create')} disabled={networkStatus === 'connecting'} className="rounded-lg bg-[#d9f22b] px-3 py-3 text-sm font-bold text-[#0b1622] disabled:opacity-60">Create room</button>
+                <div className="flex gap-2"><input aria-label="Room code" placeholder="ROOM CODE" maxLength={6} value={roomCodeInput} onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())} className="min-w-0 w-full rounded-lg border border-white/10 bg-[#091522] px-2 text-center text-sm font-bold tracking-widest text-white" /><button onClick={() => connectMultiplayer('join')} disabled={networkStatus === 'connecting' || roomCodeInput.length < 6} className="rounded-lg border border-white/15 px-3 text-sm font-semibold text-white disabled:opacity-50">Join</button></div>
+              </div>
+              <div className="rounded-lg bg-white/5 p-3 text-sm text-slate-300">
+                {roomCode ? <><div className="flex items-center justify-between"><span>Room code</span><strong className="text-xl tracking-[0.2em] text-[#d9f22b]">{roomCode}</strong></div><p className="mt-2 text-xs text-slate-400">{roomPeer ? `${roomPeer} joined. Ready to play.` : 'Share this code with your friend.'}</p>{roomRole === 'host' && <button onClick={() => multiplayerRef.current?.send({ type: 'start-match', courtMap: save.courtMap ?? 'courtside' })} disabled={!roomPeer} className="mt-3 w-full rounded-lg bg-[#d9f22b] px-3 py-2.5 text-sm font-bold text-[#0b1622] disabled:opacity-40">Start match</button>}<button onClick={leaveMultiplayerRoom} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Leave room</button></> : <p>Server: <span className={networkStatus === 'connected' ? 'text-[#d9f22b]' : 'text-slate-400'}>{networkStatus}</span></p>}
+                {networkError && <p role="alert" className="mt-2 text-xs text-rose-300">{networkError}</p>}
+                {networkStatus === 'error' && <p className="mt-2 text-xs text-amber-200">The multiplayer server is not configured or reachable yet. Set VITE_MULTIPLAYER_SERVER_URL to its public address.</p>}
               </div>
             </div>
           </section>

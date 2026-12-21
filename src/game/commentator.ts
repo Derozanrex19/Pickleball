@@ -289,7 +289,7 @@ class PickleballCommentator {
 
   // ---- Play-by-play ----
 
-  public onMatchStart(mode: 'classic' | 'tournament', oppName: string) {
+  public onMatchStart(mode: 'classic' | 'tournament' | 'multiplayer', oppName: string) {
     this.say(
       mode === 'tournament'
         ? PICKLEBALL_LINES.matchStartTournament(oppName)
@@ -344,7 +344,7 @@ class PickleballCommentator {
     isAce: boolean;
     isWinner: boolean;
     matchWinner: 'player' | 'ai' | null;
-    mode: 'classic' | 'tournament';
+    mode: 'classic' | 'tournament' | 'multiplayer';
     rallyCount?: number;
     lastShotType?: string;
   }) {
