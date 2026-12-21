@@ -156,6 +156,7 @@ export class PickleballEngine {
   private playerWalkPhase = 0;
   private playerSwingTimer = 0;
   private playerSwingType: ShotType = 'drive';
+  private playerBackhand = false;
   private playerVolleyedFromKitchen = false;
   private playerRecentVolleyTime = 99; // track momentum carry into kitchen right after volley!
 
@@ -164,6 +165,7 @@ export class PickleballEngine {
   private aiWalkPhase = 0;
   private aiSwingTimer = 0;
   private aiSwingType: ShotType = 'drive';
+  private aiBackhand = false;
   private aiTargetPos = new THREE.Vector3(0, 0, -HALF_L);
   private aiReactDelay = 0;
   private aiLastTargetX = 0;
@@ -654,6 +656,16 @@ export class PickleballEngine {
     this.networkRole = role;
     this.networkSend = send;
     this.remoteShot = null;
+    // Guest shots travel from the far baseline toward the host's (+Z) court.
+    // The offline default aim is on the opposite half and would send a guest's
+    // first shot into the net if they shoot before moving the mouse.
+    if (role === 'guest') {
+      this.aimWorld.set(0, 0, HALF_L - 0.7);
+      this.usingMouseAim = false;
+    } else if (role === 'host' || role === 'offline') {
+      this.aimWorld.set(0, 0, -HALF_L + 0.7);
+      this.usingMouseAim = false;
+    }
   }
 
   public applyRemoteAction(action: MultiplayerAction) {
@@ -1115,7 +1127,8 @@ export class PickleballEngine {
     this.matchStats.longestRally = Math.max(this.matchStats.longestRally, this.rallyCount);
     if (shotType === 'dink') this.matchStats.dinks++;
 
-    this.playerSwingTimer = 0.28;
+    this.playerBackhand = this.ball.pos.x < this.playerPos.x - 0.12;
+    this.playerSwingTimer = 0.34;
     this.playerSwingType = shotType;
     this.lastShotSpeedMph = shot.speedMph;
     this.lastShotQuality = timing >= 0.88 ? 'Pure' : timing >= 0.7 ? 'Clean' : 'Stretched';
@@ -1149,13 +1162,15 @@ export class PickleballEngine {
       const sign = side === 'right' ? 1 : -1;
       const pattern = this.aiServePattern % 3;
       this.aiServePattern++;
-      const targetX = remoteAction?.aimX ?? (
+      const targetX = remoteAction?.aimX != null ? THREE.MathUtils.clamp(remoteAction.aimX, -HALF_W + 0.4, HALF_W - 0.4) : (
         pattern === 0
           ? sign * (HALF_W - 0.58) // wide angle pulling player off court
           : pattern === 1
           ? sign * 0.42            // sharp T-serve down the centerline
           : sign * 1.65);           // deep body serve
-      const targetZ = remoteAction?.aimZ ?? (pattern === 2 ? HALF_L - 0.55 : HALF_L - 0.72 + (Math.random() - 0.5) * 0.45);
+      const targetZ = remoteAction?.aimZ != null
+        ? THREE.MathUtils.clamp(remoteAction.aimZ, NVZ_DIST + 0.45, HALF_L - 0.35)
+        : (pattern === 2 ? HALF_L - 0.55 : HALF_L - 0.72 + (Math.random() - 0.5) * 0.45);
       this.ball.pos.set(this.aiPos.x - 0.16, 0.84, this.aiPos.z + 0.28);
 
       const aiPaddle = getPaddleById(this.opponent.paddleId);
@@ -1378,7 +1393,8 @@ export class PickleballEngine {
 
     this.rallyCount++;
     this.matchStats.longestRally = Math.max(this.matchStats.longestRally, this.rallyCount);
-    this.aiSwingTimer = 0.28;
+    this.aiBackhand = this.ball.pos.x < this.aiPos.x - 0.12;
+    this.aiSwingTimer = 0.34;
     this.aiSwingType = shotType;
     this.lastShotSpeedMph = shot.speedMph;
     this.lastShotQuality = 'Clean';
@@ -2229,19 +2245,23 @@ export class PickleballEngine {
 
     // Dynamic paddle swing kinematics!
     if (swingTimer > 0) {
-      const p = 1 - swingTimer / 0.28; // 0 -> 1
+      const backhand = isPlayer ? this.playerBackhand : this.aiBackhand;
+      const p = 1 - swingTimer / 0.34; // 0 -> 1
       const arc = Math.sin(p * Math.PI);
       if (swingType === 'smash') {
-        rig.rightArm.rotation.set(-2.3 + p * 2.6, 0.15, -0.15);
+        rig.rightArm.rotation.set(-2.75 + p * 3.05, backhand ? 0.42 : 0.15, backhand ? 0.42 : -0.15);
+        rig.body.rotation.y = (backhand ? -1 : 1) * (0.28 + arc * 0.3);
       } else if (swingType === 'dink') {
-        rig.rightArm.rotation.set(-0.35 - arc * 0.55, -0.1 + arc * 0.25, -0.18);
+        rig.rightArm.rotation.set(-0.2 - arc * 0.48, (backhand ? 0.35 : -0.1) + arc * 0.18, backhand ? 0.3 : -0.18);
+        rig.body.rotation.y = (backhand ? -1 : 1) * (0.1 + arc * 0.14);
       } else if (swingType === 'lob') {
-        rig.rightArm.rotation.set(-0.2 - p * 1.65, 0.0, -0.2);
+        rig.rightArm.rotation.set(-0.25 - p * 1.9, backhand ? 0.38 : 0.0, backhand ? 0.32 : -0.2);
+        rig.body.rotation.y = (backhand ? -1 : 1) * (0.22 + arc * 0.24);
       } else {
-        rig.rightArm.rotation.set(-0.35 - arc * 0.9, -0.55 + p * 1.55, -0.35);
+        rig.rightArm.rotation.set(-0.3 - arc * (swingType === 'serve' ? 1.25 : 1.05), (backhand ? 0.48 : -0.55) + p * (backhand ? -1.25 : 1.55), backhand ? 0.42 : -0.35);
+        rig.body.rotation.y = (backhand ? -1 : 1) * (0.24 + arc * 0.24);
       }
       rig.leftArm.rotation.set(-0.3 - arc * 0.25, -0.2, 0.35);
-      rig.body.rotation.y = (0.5 - p) * 0.32;
     } else {
       rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -0.28, 10, dt);
       rig.rightArm.rotation.y = THREE.MathUtils.damp(rig.rightArm.rotation.y, 0.15, 10, dt);
