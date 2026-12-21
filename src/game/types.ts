@@ -93,6 +93,8 @@ export interface PlayerSave {
   bestStreak: number;
   muted: boolean;
   hitSoundEnabled?: boolean;
+  playerGuideEnabled?: boolean;
+  opponentGuideEnabled?: boolean;
   courtMap?: CourtMap;
   musicMuted?: boolean;
   commentatorMuted?: boolean;

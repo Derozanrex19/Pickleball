@@ -190,6 +190,10 @@ export default function App() {
     );
 
     engine.setCourtMap(saveRef.current.courtMap ?? 'courtside');
+    engine.setCircleGuides(
+      saveRef.current.playerGuideEnabled !== false,
+      saveRef.current.opponentGuideEnabled !== false,
+    );
 
     engineRef.current = engine;
     return () => {
@@ -297,6 +301,18 @@ export default function App() {
     const next = save.hitSoundEnabled === false;
     audio.setHitSoundEnabled(next);
     updateSave((prev) => ({ ...prev, hitSoundEnabled: next }));
+  };
+
+  const handleTogglePlayerGuide = () => {
+    const next = save.playerGuideEnabled === false;
+    engineRef.current?.setCircleGuides(next, save.opponentGuideEnabled !== false);
+    updateSave((prev) => ({ ...prev, playerGuideEnabled: next }));
+  };
+
+  const handleToggleOpponentGuide = () => {
+    const next = save.opponentGuideEnabled === false;
+    engineRef.current?.setCircleGuides(save.playerGuideEnabled !== false, next);
+    updateSave((prev) => ({ ...prev, opponentGuideEnabled: next }));
   };
 
   const handleOpenSettings = () => {
@@ -1021,7 +1037,7 @@ export default function App() {
       )}
       {settingsOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071019]/80 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseSettings(); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="settings-title" className="w-full max-w-lg rounded-xl border border-white/15 bg-[#0f1d2c] shadow-2xl">
+          <section role="dialog" aria-modal="true" aria-labelledby="settings-title" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/15 bg-[#0f1d2c] shadow-2xl">
             <header className="flex items-center justify-between border-b border-white/10 px-5 py-4">
               <div>
                 <h2 id="settings-title" className="font-display text-2xl font-bold text-white">Settings</h2>
@@ -1056,6 +1072,17 @@ export default function App() {
                   ['F', 'Slice'],
                   ['Esc', 'Pause'],
                 ].map(([key, action]) => <div key={key} className="flex items-center justify-between border-b border-white/5 py-2 text-sm"><span className="text-slate-300">{action}</span><kbd className="rounded bg-[#1b2d40] px-2 py-1 text-xs font-semibold text-white">{key}</kbd></div>)}
+                <div className="pt-3">
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-[#d9f22b]">Circle guides</h3>
+                  {[
+                    ['Your guide', save.playerGuideEnabled !== false, handleTogglePlayerGuide],
+                    ['Opponent guide', save.opponentGuideEnabled !== false, handleToggleOpponentGuide],
+                  ].map(([label, enabled, toggle]) => (
+                    <button key={label as string} onClick={toggle as () => void} className="mb-1.5 flex w-full items-center justify-between rounded-lg bg-white/5 px-3 py-2.5 text-sm text-slate-100 hover:bg-white/10">
+                      <span>{label as string}</span><span className={`text-xs font-semibold ${enabled ? 'text-[#d9f22b]' : 'text-slate-500'}`}>{enabled ? 'ON' : 'OFF'}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </section>

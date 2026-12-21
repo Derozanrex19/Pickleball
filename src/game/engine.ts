@@ -72,6 +72,10 @@ export class PickleballEngine {
   private ballShadow!: THREE.Mesh;
   private aimReticle!: THREE.Mesh;
   private landingRing!: THREE.Mesh;
+  private playerGuideRing!: THREE.Mesh;
+  private opponentGuideRing!: THREE.Mesh;
+  private playerGuideEnabled = true;
+  private opponentGuideEnabled = true;
   private trailLine!: THREE.Line;
   private trailPositions!: Float32Array;
   private trailHistory: THREE.Vector3[] = [];
@@ -345,6 +349,26 @@ export class PickleballEngine {
     });
     this.scene.add(this.aiRig.root);
 
+    const makeCircleGuide = (color: string) => {
+      const geometry = new THREE.RingGeometry(0.46, 0.52, 40);
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.5,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(geometry, material);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.026;
+      ring.visible = false;
+      this.scene.add(ring);
+      this.disposables.push(geometry, material);
+      return ring;
+    };
+    this.playerGuideRing = makeCircleGuide('#d9f22b');
+    this.opponentGuideRing = makeCircleGuide('#fb7185');
+
     // Perforated optic-yellow pickleball
     const ballTex = createBallTextures(this.anisotropy);
     const ballGeo = new THREE.SphereGeometry(BALL_RADIUS, 20, 16);
@@ -561,6 +585,8 @@ export class PickleballEngine {
     this.screen = screen;
     this.paused = false;
     this.aimReticle.visible = screen === 'playing';
+    this.playerGuideRing.visible = screen === 'playing' && this.playerGuideEnabled;
+    this.opponentGuideRing.visible = screen === 'playing' && this.opponentGuideEnabled;
     audio.setMusicIntensity(screen === 'playing' ? 'match' : 'menu');
     if (screen !== 'playing' && screen !== 'result') {
       commentator.stopAll();
@@ -602,6 +628,14 @@ export class PickleballEngine {
     this.rimLight.intensity = palette.rimPower;
     this.scene.environmentIntensity = palette.envPower;
     this.applyCourtThemeFn?.(map);
+  }
+
+  public setCircleGuides(playerEnabled: boolean, opponentEnabled: boolean) {
+    this.playerGuideEnabled = playerEnabled;
+    this.opponentGuideEnabled = opponentEnabled;
+    const inMatch = this.screen === 'playing';
+    this.playerGuideRing.visible = inMatch && playerEnabled;
+    this.opponentGuideRing.visible = inMatch && opponentEnabled;
   }
 
   public togglePause() {
@@ -661,6 +695,8 @@ export class PickleballEngine {
 
     this.screen = 'playing';
     this.aimReticle.visible = true;
+    this.playerGuideRing.visible = this.playerGuideEnabled;
+    this.opponentGuideRing.visible = this.opponentGuideEnabled;
     this.crowdExcitement = 0.55;
     this.challengesLeft = 2;
     this.activeReview = null;
@@ -1430,6 +1466,8 @@ export class PickleballEngine {
       this.animateIdleCharacter(this.aiRig, now * 0.001 + 1.7, 0);
       this.playerRig.root.position.copy(this.playerPos);
       this.aiRig.root.position.copy(this.aiPos);
+      this.playerGuideRing.position.set(this.playerPos.x, 0.026, this.playerPos.z);
+      this.opponentGuideRing.position.set(this.aiPos.x, 0.026, this.aiPos.z);
       this.ballMesh.position.copy(this.ball.pos);
       this.ballShadow.position.set(this.ball.pos.x, 0.015, this.ball.pos.z);
     }
@@ -1743,6 +1781,8 @@ export class PickleballEngine {
     // 7. Update composite meshes, animations, shadow & flight trail
     this.playerRig.root.position.copy(this.playerPos);
     this.aiRig.root.position.copy(this.aiPos);
+    this.playerGuideRing.position.set(this.playerPos.x, 0.026, this.playerPos.z);
+    this.opponentGuideRing.position.set(this.aiPos.x, 0.026, this.aiPos.z);
 
     this.animateCharacter(this.playerRig, this.playerVel, this.playerSwingTimer, this.playerSwingType, dt, true);
     this.animateCharacter(this.aiRig, this.aiVel, this.aiSwingTimer, this.aiSwingType, dt, false);

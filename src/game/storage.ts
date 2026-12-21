@@ -360,6 +360,8 @@ export function getDefaultSave(): PlayerSave {
     bestStreak: 0,
     muted: false,
     hitSoundEnabled: true,
+    playerGuideEnabled: true,
+    opponentGuideEnabled: true,
     courtMap: 'courtside',
     tournament: null,
   };
@@ -399,6 +401,8 @@ export function loadSave(): PlayerSave {
         ? Array.from(new Set(['slk-evo-control', ...parsed.ownedPaddleIds]))
         : defaults.ownedPaddleIds,
       equippedPaddleId: parsed.equippedPaddleId || defaults.equippedPaddleId,
+      playerGuideEnabled: parsed.playerGuideEnabled !== false,
+      opponentGuideEnabled: parsed.opponentGuideEnabled !== false,
       courtMap: parsed.courtMap === 'vice_city' || parsed.courtMap === 'block_party' ? parsed.courtMap : defaults.courtMap,
       tournament: savedTournament,
     };
