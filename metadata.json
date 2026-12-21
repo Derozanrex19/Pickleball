@@ -1,0 +1,6 @@
+{
+  "name": "Courtline Pickleball",
+  "description": "Realistic third-person 3D pickleball game with authentic rules, classic quick play, championship tournament mode, and a pro paddle shop featuring real-world inspired brands.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
