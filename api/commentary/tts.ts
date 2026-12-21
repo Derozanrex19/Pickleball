@@ -105,6 +105,11 @@ export default async function handler(req: Request, res: Response) {
     res.status(200).json(payload);
   } catch (error: unknown) {
     const status = (error as { status?: number })?.status;
+    if (status === 429) {
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ error: 'Commentary voice is rate limited. Local commentary will be used temporarily.' });
+      return;
+    }
     console.error('[TTS error]', status, error instanceof Error ? error.message : 'Unknown error');
     res.status(502).json({ error: 'Commentary voice is unavailable.' });
   }

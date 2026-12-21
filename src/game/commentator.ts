@@ -53,6 +53,7 @@ class PickleballCommentator {
   private abortController: AbortController | null = null;
   private currentAudio: HTMLAudioElement | null = null;
   private clientCache = new Map<string, string>(); // key -> objectUrl
+  private ttsRetryAfter = 0;
 
   public setListener(fn: CommentaryListener | null) {
     this.listener = fn;
@@ -205,6 +206,10 @@ class PickleballCommentator {
     let objectUrl = this.clientCache.get(cacheKey);
 
     if (!objectUrl) {
+      if (Date.now() < this.ttsRetryAfter) {
+        this.speakLocal(text, speaker);
+        return;
+      }
       const controller = new AbortController();
       this.abortController = controller;
       const timeoutId = window.setTimeout(() => controller.abort(), 8000);
@@ -216,6 +221,7 @@ class PickleballCommentator {
           signal: controller.signal,
         });
         if (!res.ok) {
+          if (res.status === 429) this.ttsRetryAfter = Date.now() + 60_000;
           this.speakLocal(text, speaker);
           return;
         }

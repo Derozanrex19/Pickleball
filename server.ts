@@ -128,6 +128,11 @@ app.post('/api/commentary/tts', async (req, res) => {
   } catch (err: unknown) {
     const status = (err as { status?: number })?.status;
     const msg = err instanceof Error ? err.message : 'TTS generation failed';
+    if (status === 429) {
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ error: 'Commentary voice is rate limited. Local commentary will be used temporarily.' });
+      return;
+    }
     console.error('[TTS error]', status, msg);
     res.status(status && status >= 400 && status < 600 ? status : 500).json({ error: msg });
   }
