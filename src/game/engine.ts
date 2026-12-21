@@ -603,7 +603,9 @@ export class PickleballEngine {
 
   private sendGuestControls() {
     const pressed = (...codes: string[]) => codes.some((code) => this.keys.has(code));
-    const moveX = (pressed('KeyD', 'ArrowRight') ? 1 : 0) - (pressed('KeyA', 'ArrowLeft') ? 1 : 0);
+    // The guest plays from the opposite end of the court, so their horizontal
+    // input must be mirrored when it is applied to the host's world coordinates.
+    const moveX = (pressed('KeyA', 'ArrowLeft') ? 1 : 0) - (pressed('KeyD', 'ArrowRight') ? 1 : 0);
     const moveZ = (pressed('KeyW', 'ArrowUp') ? 1 : 0) - (pressed('KeyS', 'ArrowDown') ? 1 : 0);
     this.networkSend?.({ type: 'action', action: { kind: 'control', moveX, moveZ } });
   }
