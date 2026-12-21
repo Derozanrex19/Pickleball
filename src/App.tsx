@@ -1,4 +1,4 @@
-﻿import { Flag, Mic, MicOff, Music, Pause, Play, Settings, ShoppingBag, Trophy, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, Clipboard, Flag, Mic, MicOff, Music, Pause, Play, Settings, ShoppingBag, Trophy, Volume2, VolumeX, X } from 'lucide-react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PaddleShopModal } from './components/PaddleShopModal';
@@ -46,6 +46,7 @@ export default function App() {
   const [playerName, setPlayerName] = useState('Player');
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [roomCode, setRoomCode] = useState('');
+  const [roomCodeCopied, setRoomCodeCopied] = useState(false);
   const [roomRole, setRoomRole] = useState<'host' | 'guest' | null>(null);
   const roomRoleRef = useRef<'host' | 'guest' | null>(null);
   const [roomPeer, setRoomPeer] = useState('');
@@ -171,6 +172,28 @@ export default function App() {
     setRoomCode(''); roomRoleRef.current = null; setRoomRole(null); setRoomPeer(''); setNetworkError(''); setNetworkStatus('disconnected');
   };
 
+  const copyRoomCode = async () => {
+    if (!roomCode) return;
+    try {
+      await navigator.clipboard.writeText(roomCode);
+    } catch {
+      const input = document.createElement('textarea');
+      input.value = roomCode;
+      input.setAttribute('readonly', '');
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      const copied = document.execCommand('copy');
+      input.remove();
+      if (!copied) {
+        setNetworkError('Copy was blocked. Select the room code and copy it manually.');
+        return;
+      }
+    }
+    setRoomCodeCopied(true);
+    window.setTimeout(() => setRoomCodeCopied(false), 1800);
+  };
   useEffect(() => () => multiplayerRef.current?.close(), []);
 
   useEffect(() => {
@@ -1184,7 +1207,7 @@ export default function App() {
                 <div className="flex gap-2"><input aria-label="Room code" placeholder="ROOM CODE" maxLength={6} value={roomCodeInput} onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())} className="min-w-0 w-full rounded-lg border border-white/10 bg-[#091522] px-2 text-center text-sm font-bold tracking-widest text-white" /><button onClick={() => connectMultiplayer('join')} disabled={networkStatus === 'connecting' || roomCodeInput.length < 6} className="rounded-lg border border-white/15 px-3 text-sm font-semibold text-white disabled:opacity-50">Join</button></div>
               </div>
               <div className="rounded-lg bg-white/5 p-3 text-sm text-slate-300">
-                {roomCode ? <><div className="flex items-center justify-between"><span>Room code</span><strong className="text-xl tracking-[0.2em] text-[#d9f22b]">{roomCode}</strong></div><p className="mt-2 text-xs text-slate-400">{roomPeer ? `${roomPeer} joined. Ready to play.` : 'Share this code with your friend.'}</p>{roomRole === 'host' && <button onClick={() => multiplayerRef.current?.send({ type: 'start-match', courtMap: save.courtMap ?? 'courtside' })} disabled={!roomPeer} className="mt-3 w-full rounded-lg bg-[#d9f22b] px-3 py-2.5 text-sm font-bold text-[#0b1622] disabled:opacity-40">Start match</button>}<button onClick={leaveMultiplayerRoom} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Leave room</button></> : <p>Server: <span className={networkStatus === 'connected' ? 'text-[#d9f22b]' : 'text-slate-400'}>{networkStatus}</span></p>}
+                {roomCode ? <><div className="flex items-center justify-between gap-3"><span>Room code</span><button type="button" onClick={copyRoomCode} aria-label={roomCodeCopied ? 'Room code copied' : 'Copy room code'} className="flex min-h-11 items-center gap-2 rounded-lg border border-[#d9f22b]/30 bg-[#d9f22b]/10 px-3 text-sm font-bold text-[#d9f22b] transition hover:bg-[#d9f22b]/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d9f22b]"><strong className="select-all text-xl tracking-[0.2em]">{roomCode}</strong>{roomCodeCopied ? <><Check className="h-4 w-4" /><span>Copied</span></> : <><Clipboard className="h-4 w-4" /><span>Copy</span></>}</button></div><p className="mt-2 text-xs text-slate-400">{roomPeer ? `${roomPeer} joined. Ready to play.` : 'Send this code to your friend so they can join.'}</p>{roomRole === 'host' && <button onClick={() => multiplayerRef.current?.send({ type: 'start-match', courtMap: save.courtMap ?? 'courtside' })} disabled={!roomPeer} className="mt-3 w-full rounded-lg bg-[#d9f22b] px-3 py-2.5 text-sm font-bold text-[#0b1622] disabled:opacity-40">Start match</button>}<button onClick={leaveMultiplayerRoom} className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/5">Leave room</button></> : <p>Server: <span className={networkStatus === 'connected' ? 'text-[#d9f22b]' : 'text-slate-400'}>{networkStatus}</span></p>}
                 {networkError && <p role="alert" className="mt-2 text-xs text-rose-300">{networkError}</p>}
                 {networkStatus === 'error' && <p className="mt-2 text-xs text-amber-200">The multiplayer server is not configured or reachable yet. Set VITE_MULTIPLAYER_SERVER_URL to its public address.</p>}
               </div>
