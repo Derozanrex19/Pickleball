@@ -3,6 +3,8 @@ import type { CourtMap, PaddleSpec, RefereeSignal } from './types';
 import {
   APRON_LENGTH,
   APRON_WIDTH,
+  COURT_LENGTH,
+  COURT_WIDTH,
   createContactShadowTexture,
   createCourtTexture,
   createGrassTexture,
