@@ -1139,7 +1139,12 @@ export function buildStadiumEnvironment(scene: THREE.Scene, anisotropy: number):
         if (mesh.isMesh) {
           mesh.geometry.dispose();
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          materials.forEach((material) => material.dispose());
+          materials.forEach((material) => {
+            const textured = material as THREE.Material & { map?: THREE.Texture | null; emissiveMap?: THREE.Texture | null };
+            textured.map?.dispose();
+            textured.emissiveMap?.dispose();
+            material.dispose();
+          });
         }
       });
     }
@@ -1224,6 +1229,45 @@ export function buildStadiumEnvironment(scene: THREE.Scene, anisotropy: number):
       grassMat.color.set('#5a843f');
       slabMat.color.set('#74674b');
       sbMat.color.set('#facc15');
+      // Painted concrete around the playable surface gives this court its
+      // neighborhood rec-center feel while leaving regulation lines untouched.
+      const concrete = document.createElement('canvas');
+      concrete.width = 512;
+      concrete.height = 512;
+      const concreteCtx = concrete.getContext('2d')!;
+      concreteCtx.fillStyle = '#77766f';
+      concreteCtx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 5200; i++) {
+        const shade = Math.random() > 0.5 ? 255 : 20;
+        const alpha = 0.025 + Math.random() * 0.075;
+        concreteCtx.fillStyle = `rgba(${shade},${shade},${shade},${alpha})`;
+        const size = 1 + Math.random() * 2.5;
+        concreteCtx.fillRect(Math.random() * 512, Math.random() * 512, size, size);
+      }
+      concreteCtx.globalAlpha = 0.72;
+      concreteCtx.fillStyle = '#e6bd45';
+      concreteCtx.fillRect(0, 12, 512, 9);
+      concreteCtx.fillStyle = '#2f9b91';
+      concreteCtx.fillRect(0, 28, 512, 5);
+      concreteCtx.globalAlpha = 1;
+      const concreteTex = new THREE.CanvasTexture(concrete);
+      concreteTex.colorSpace = THREE.SRGBColorSpace;
+      concreteTex.anisotropy = anisotropy;
+      const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.96, metalness: 0 });
+      const paintBorder = 0.08;
+      const sideApron = (APRON_WIDTH - COURT_WIDTH) / 2 - paintBorder;
+      const endApron = (APRON_LENGTH - COURT_LENGTH) / 2 - paintBorder;
+      const apronStrip = (width: number, depth: number, x: number, z: number) => {
+        const strip = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), concreteMat);
+        strip.rotation.x = -Math.PI / 2;
+        strip.position.set(x, 0.009, z);
+        strip.receiveShadow = true;
+        themeRoot.add(strip);
+      };
+      apronStrip(sideApron, APRON_LENGTH, -(COURT_WIDTH / 2 + paintBorder + sideApron / 2), 0);
+      apronStrip(sideApron, APRON_LENGTH, COURT_WIDTH / 2 + paintBorder + sideApron / 2, 0);
+      apronStrip(COURT_WIDTH, endApron, 0, -(COURT_LENGTH / 2 + paintBorder + endApron / 2));
+      apronStrip(COURT_WIDTH, endApron, 0, COURT_LENGTH / 2 + paintBorder + endApron / 2);
       const cube = (x: number, y: number, z: number, size: number, color: string) => {
         const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.92 });
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
