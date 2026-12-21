@@ -399,6 +399,40 @@ class PickleballAudio {
     noise.start(now);
   }
 
+  /** Short, varied nonverbal crowd whoops layered over the clap bed. */
+  public playCrowdCheer(intensity = 0.72) {
+    const ctx = this.ready();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const voices = 5 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < voices; i++) {
+      const start = now + Math.random() * 0.09;
+      const duration = 0.42 + Math.random() * 0.42;
+      const root = 285 + Math.random() * 175;
+      const voice = ctx.createOscillator();
+      const formant = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      voice.type = Math.random() > 0.5 ? 'triangle' : 'sawtooth';
+      voice.frequency.setValueAtTime(root, start);
+      voice.frequency.linearRampToValueAtTime(root * (1.35 + Math.random() * 0.35), start + duration * 0.42);
+      voice.frequency.linearRampToValueAtTime(root * (0.95 + Math.random() * 0.22), start + duration);
+      voice.detune.value = (Math.random() - 0.5) * 24;
+      formant.type = 'bandpass';
+      formant.frequency.value = 680 + Math.random() * 640;
+      formant.Q.value = 0.85 + Math.random() * 0.45;
+      const peak = intensity * (0.012 + Math.random() * 0.009);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + 0.06 + Math.random() * 0.06);
+      gain.gain.setValueAtTime(peak * 0.8, start + duration * 0.48);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      voice.connect(formant);
+      formant.connect(gain);
+      gain.connect(ctx.destination);
+      voice.start(start);
+      voice.stop(start + duration + 0.02);
+    }
+  }
+
   /** Soft, authentic pea-whistle sound for referee decisions (never piercing/loud) */
   public playWhistle(kind: 'short' | 'double' | 'fault' = 'short') {
     const ctx = this.ready();

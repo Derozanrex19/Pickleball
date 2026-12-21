@@ -1274,11 +1274,13 @@ export class PickleballEngine {
         this.crowdExcitement = 1.0;
         audio.playPointChime();
         audio.playApplause();
+        audio.playCrowdCheer(0.82);
         this.showCallout(`POINT · YOU ${this.playerScore}-${this.aiScore}`, 'point');
       } else {
         this.aiScore++;
         this.crowdExcitement = 0.45;
         audio.playFault();
+        audio.playCrowdCheer(0.5);
         this.showCallout(`POINT · ${this.opponent.name.toUpperCase()} ${this.aiScore}-${this.playerScore}`, 'fault');
       }
     } else {
@@ -1289,6 +1291,7 @@ export class PickleballEngine {
         this.crowdExcitement = 0.85;
         audio.playPointChime();
         audio.playApplause();
+        audio.playCrowdCheer(0.68);
       } else {
         this.crowdExcitement = 0.3;
         audio.playFault();
@@ -1482,6 +1485,7 @@ export class PickleballEngine {
           this.crowdExcitement = 0.95;
           audio.playPointChime();
           audio.playApplause();
+          audio.playCrowdCheer(0.72);
           this.triggerRefSignalFn?.('in', 2.4);
           commentator.onChallengeVerdict(true, snap.distanceCm);
         } else {

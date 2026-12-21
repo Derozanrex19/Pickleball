@@ -1,4 +1,5 @@
 ﻿import { Flag, Mic, MicOff, Music, Pause, Play, Settings, ShoppingBag, Trophy, Volume2, VolumeX, X } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PaddleShopModal } from './components/PaddleShopModal';
 import { TournamentBracketModal } from './components/TournamentBracketModal';
@@ -46,6 +47,9 @@ export default function App() {
 
   const [difficulty, setDifficulty] = useState<Difficulty>('club');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [matchPanelOpen, setMatchPanelOpen] = useState(false);
+  const [showSideGoal, setShowSideGoal] = useState(true);
+  const [showControls, setShowControls] = useState(true);
   const [hud, setHud] = useState<MatchHudState>(() => {
     const initial = loadSave();
     return {
@@ -637,7 +641,43 @@ export default function App() {
             </div>
           </div>
 
-          {/* Bottom Broadcast Commentator / Referee Caption, Charge Bar & Minimal Controls */}
+          <div className="absolute right-4 top-1/2 z-20 -translate-y-1/2 pointer-events-auto">
+            {matchPanelOpen ? (
+              <aside className="w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-white/15 bg-[#0b1622]/95 text-slate-100 shadow-2xl backdrop-blur-md">
+                <header className="flex items-center justify-between border-b border-white/10 px-3.5 py-2.5">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Match info</span>
+                  <button onClick={() => setMatchPanelOpen(false)} className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Close match info">
+                    <X className="h-4 w-4" />
+                  </button>
+                </header>
+                <section className="border-b border-white/8 p-3.5">
+                  <button onClick={() => setShowSideGoal((open) => !open)} className="flex w-full items-center justify-between text-left text-xs font-semibold" aria-expanded={showSideGoal}>
+                    <span>Side goal</span>{showSideGoal ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
+                  </button>
+                  {showSideGoal && <div className="mt-2 rounded-lg border border-white/8 bg-white/5 px-2.5 py-2 text-[11px] text-slate-300">
+                    <div>{hud.skillChallenge.title}</div>
+                    <div className="mt-1 flex items-center justify-between text-slate-400"><span>{hud.skillChallenge.progress}/{hud.skillChallenge.target}</span><span>{hud.skillChallenge.completed ? 'Complete' : hud.practiceMode ? 'Practice' : `+$${hud.skillChallenge.reward}`}</span></div>
+                  </div>}
+                </section>
+                <section className="p-3.5">
+                  <button onClick={() => setShowControls((open) => !open)} className="flex w-full items-center justify-between text-left text-xs font-semibold" aria-expanded={showControls}>
+                    <span>Controls</span>{showControls ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
+                  </button>
+                  {showControls && <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px] text-slate-400">
+                    <span><b className="text-white">WASD</b> Move</span><span><b className="text-white">Space / LMB</b> Drive</span>
+                    <span><b className="text-white">E / RMB</b> Dink</span><span><b className="text-white">Q</b> Lob</span>
+                    <span><b className="text-white">F</b> Slice</span><span><b className="text-amber-300">C</b> Review · {hud.challengesLeft}</span>
+                  </div>}
+                </section>
+              </aside>
+            ) : (
+              <button onClick={() => setMatchPanelOpen(true)} className="flex items-center gap-1.5 rounded-l-lg border border-r-0 border-white/15 bg-[#0b1622]/90 px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-200 shadow-lg backdrop-blur hover:bg-[#142537]" aria-label="Open match info">
+                Info <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Bottom broadcast caption and shot charge only */}
           <div className="flex flex-col items-center gap-2">
             {hud.commentary && (
               <div
@@ -685,22 +725,6 @@ export default function App() {
                 />
               </div>
             )}
-            <div className={`rounded-lg border px-3 py-1.5 text-[11px] ${hud.skillChallenge.completed ? 'border-[#d9f22b]/50 bg-[#d9f22b]/10 text-[#d9f22b]' : 'border-white/12 bg-[#0b1622]/78 text-slate-200'}`}>
-              <span className="font-bold">SIDE GOAL</span><span className="mx-2 text-white/25">·</span>{hud.skillChallenge.title}<span className="ml-2 font-semibold tabular-nums">{hud.skillChallenge.progress}/{hud.skillChallenge.target}</span>{hud.skillChallenge.completed && <span className="ml-2 font-bold">{hud.practiceMode ? 'DONE' : `+$${hud.skillChallenge.reward}`}</span>}
-            </div>
-            <div className="px-3.5 py-1.5 rounded-lg bg-[#0b1622]/78 border border-white/12 text-[10px] text-slate-200 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 uppercase tracking-wide">
-              <span><strong className="text-white">WASD</strong> Move</span>
-              <span className="text-white/25">·</span>
-              <span><strong className="text-[#d9f22b]">LMB/Space</strong> Hit</span>
-              <span className="text-white/25">·</span>
-              <span><strong className="text-white">RMB/E</strong> Dink</span>
-              <span className="text-white/25">·</span>
-              <span><strong className="text-white">Q</strong> Lob</span>
-              <span className="text-white/25">·</span>
-              <span><strong className="text-white">F</strong> Slice</span>
-              <span className="text-white/25">·</span>
-              <span><strong className="text-amber-300">C</strong> Review {hud.challengesLeft}</span>
-            </div>
           </div>
         </div>
       )}

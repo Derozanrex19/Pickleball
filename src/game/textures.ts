@@ -66,6 +66,34 @@ export function createCourtTexture(anisotropy: number): {
     ctx.fillStyle = bright ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.04)';
     ctx.fillRect(gx, gy, 1.5, 1.5);
   }
+  // Fine roller marks and translucent resin variation make the acrylic read
+  // as a finished sports surface without muddying the painted lines.
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(wx(-HALF_W), wz(-HALF_L), mw(COURT_WIDTH), ml(COURT_LENGTH));
+  ctx.clip();
+  for (let i = 0; i < 1700; i++) {
+    const y = wz(-HALF_L) + Math.random() * ml(COURT_LENGTH);
+    const x = wx(-HALF_W) + Math.random() * mw(COURT_WIDTH);
+    const length = 18 + Math.random() * 125;
+    ctx.strokeStyle = Math.random() > 0.5 ? 'rgba(205,235,255,0.045)' : 'rgba(5,28,55,0.035)';
+    ctx.lineWidth = 0.55 + Math.random() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(Math.min(wx(HALF_W), x + length), y + (Math.random() - 0.5) * 1.2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 380; i++) {
+    const x = wx(-HALF_W) + Math.random() * mw(COURT_WIDTH);
+    const y = wz(-HALF_L) + Math.random() * ml(COURT_LENGTH);
+    const radius = 5 + Math.random() * 22;
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    glow.addColorStop(0, Math.random() > 0.5 ? 'rgba(218,240,255,0.035)' : 'rgba(4,32,62,0.028)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  ctx.restore();
   for (let i = 0; i < 16000; i++) {
     const gx = Math.random() * rCanvas.width;
     const gy = Math.random() * rCanvas.height;
@@ -204,17 +232,29 @@ export function createBallTextures(anisotropy: number): {
 
 /** Realistic dark braided pickleball net mesh texture with alpha cutouts */
 export function createNetTexture(anisotropy: number): THREE.CanvasTexture {
-  const S = 128;
+  const S = 256;
   const c = document.createElement('canvas');
   c.width = S;
   c.height = S;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, S, S);
 
-  ctx.strokeStyle = 'rgba(20, 24, 28, 0.92)';
-  ctx.lineWidth = 5.5;
+  ctx.strokeStyle = 'rgba(14, 19, 24, 0.96)';
+  ctx.lineWidth = 4.2;
   const step = 32;
   for (let i = 0; i <= S; i += step) {
+    ctx.strokeStyle = 'rgba(86, 99, 108, 0.38)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(i + 2, 0);
+    ctx.lineTo(i + 2, S);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, i + 2);
+    ctx.lineTo(S, i + 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(14, 19, 24, 0.96)';
+    ctx.lineWidth = 4.2;
     ctx.beginPath();
     ctx.moveTo(i, 0);
     ctx.lineTo(i, S);
@@ -223,11 +263,13 @@ export function createNetTexture(anisotropy: number): THREE.CanvasTexture {
     ctx.moveTo(0, i);
     ctx.lineTo(S, i);
     ctx.stroke();
+    ctx.fillStyle = 'rgba(105, 118, 126, 0.36)';
+    ctx.fillRect(i - 2, i - 2, 4, 4);
   }
   const tex = configureColorTex(new THREE.CanvasTexture(c), anisotropy);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(22, 3.2);
+  tex.repeat.set(11, 1.6);
   return tex;
 }
 
